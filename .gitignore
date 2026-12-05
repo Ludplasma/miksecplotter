@@ -1,0 +1,4 @@
+sectors.json
+logs/
+__pycache__/
+*.tmp

@@ -1,0 +1,19 @@
+{
+  "count": 500,
+  "interval": "0.5s",
+  "size": 64,
+  "mode": "mac",
+  "thresholds": {
+    "warn_loss": 1,
+    "bad_loss": 5,
+    "warn_avg": 20,
+    "bad_avg": 50,
+    "warn_jitter": 10,
+    "bad_jitter": 30
+  },
+  "sectors": [],
+  "credentials": {
+    "user": "pingplot",
+    "password": "changeme"
+  }
+}

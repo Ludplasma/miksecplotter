@@ -1,0 +1,110 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>CPE Ping Plotter</title>
+<style>
+body{font:14px system-ui;background:#111;color:#ddd;margin:0;padding:16px}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+h1{font-size:18px;margin:0}h2{font-size:16px;margin:18px 0 8px}button{padding:6px 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px}
+.card{background:#1b1b1b;border-radius:8px;padding:8px 10px;border-left:4px solid #3a3}
+.card.warn{border-color:#ea3}.card.bad{border-color:#e44}.card.nodata{border-color:#666}
+.card h3{font-size:14px;margin:0}.sub{color:#888;font-size:11px}
+.stats{color:#aaa;font-size:12px;margin:4px 0}.bad-t{color:#f66}
+canvas{width:100%;height:90px;display:block}.err{color:#f66}
+label{font-size:12px;color:#aaa}
+.dd{position:relative}.panel{display:none;position:absolute;left:0;top:34px;z-index:10;width:380px;background:#222;border:1px solid #444;border-radius:8px;padding:10px;box-shadow:0 6px 20px #000}
+.panel.open{display:block}.row{display:flex;gap:6px;align-items:center;padding:3px 0}.row .n{flex:1}.row button{padding:0 6px}
+.panel input[type=text]{background:#111;color:#ddd;border:1px solid #444;padding:5px;width:100%;box-sizing:border-box;margin:3px 0}
+pre{background:#111;padding:8px;border-radius:6px;font-size:11px;white-space:pre-wrap;word-break:break-all;margin:6px 0}
+.hint{font-size:11px;color:#999}.warn-t{color:#ea3;font-size:12px}.sep{border-top:1px solid #444;margin:8px 0}
+</style>
+<header><h1>CPE Ping Plotter</h1>
+<div class=dd><button id=ddb>Sectors ▾</button><div class=panel id=panel>
+<div id=slist></div><div class=sep></div>
+<b>Add sector</b>
+<input type=text id=nip placeholder="Sector IP, e.g. 10.1.1.7"><input type=text id=nname placeholder="Name (optional)">
+<div class=hint>Paste these on the sector (Terminal) first:</div>
+<pre id=cmds></pre>
+<div class=row><button id=copy>Copy commands</button><button id=add>Add sector</button></div>
+<div id=amsg class=warn-t></div></div></div><span id=info></span>
+<label><input type=checkbox id=onlyp> only problems</label><button id=run>Run new test</button></header>
+<div id=out></div>
+<script>
+const $=id=>document.getElementById(id);let data=null;
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function draw(c,s,ymax){
+  const d=devicePixelRatio,w=c.clientWidth,h=c.clientHeight;c.width=w*d;c.height=h*d;
+  const g=c.getContext('2d');g.scale(d,d);g.font='9px system-ui';
+  const L=28,pw=w-L,ph=h-2;
+  g.strokeStyle='#2c2c2c';g.fillStyle='#777';
+  for(let i=0;i<=2;i++){const y=ph-ph*i/2;g.beginPath();g.moveTo(L,y);g.lineTo(w,y);g.stroke();g.fillText((ymax*i/2).toFixed(0),2,Math.max(y-2,9))}
+  const x=i=>L+pw*i/(s.length-1||1),y=v=>ph-ph*Math.min(v,ymax)/ymax;
+  g.fillStyle='rgba(255,60,60,.6)';s.forEach((v,i)=>{if(v===null)g.fillRect(x(i)-1,0,2,ph)});
+  g.strokeStyle='#4af';g.beginPath();let pen=false;
+  s.forEach((v,i)=>{if(v===null){pen=false;return}pen?g.lineTo(x(i),y(v)):g.moveTo(x(i),y(v));pen=true});g.stroke();
+}
+function render(){
+  const r=data;if(!r||!r.results.length){$('info').textContent='No log yet – run a test.';return}
+  $('info').textContent='Last run: '+new Date(r.time*1000).toLocaleString()+' · '+r.count+' pings per CPE';
+  $('out').innerHTML='';const only=$('onlyp').checked;
+  r.results.forEach(sec=>{
+    const cp=sec.cpes.filter(c=>!only||c.status!=='ok');
+    const bad=sec.cpes.filter(c=>c.status==='bad').length,warn=sec.cpes.filter(c=>c.status==='warn').length;
+    const h=document.createElement('div');
+    h.innerHTML=`<h2>${esc(sec.name)} <span class=sub>${esc(sec.host)} · ${sec.cpes.length} CPEs · <span class=bad-t>${bad} bad</span> · ${warn} warn</span></h2>`+
+      (sec.error?`<div class=err>Error: ${esc(sec.error)}</div>`:'');
+    const grid=document.createElement('div');grid.className='grid';h.append(grid);$('out').append(h);
+    const ymax=Math.max(10,Math.ceil(Math.max(0,...sec.cpes.flatMap(c=>c.samples||[]).filter(v=>v!==null))/10)*10);
+    cp.forEach(c=>{
+      const d=document.createElement('div');d.className='card '+c.status;
+      const f=v=>v??'-';
+      d.innerHTML=`<h3>${esc(c.name)}</h3><div class=sub>${esc(c.mac)} · ${esc(c.ip||'no IP (MAC ping)')}</div>`+
+        (c.status==='nodata'?`<div class=stats>No ping data${c.error?': '+esc(c.error):''}</div>`:
+        `<div class=stats>loss <b class="${c.loss>0?'bad-t':''}">${c.loss}%</b> · min ${f(c.min)} / avg ${f(c.avg)} / max ${f(c.max)} ms · jitter ${f(c.jitter)}</div><canvas></canvas>`)+
+        `<div class=sub>signal ${f(c.signal)} · tx ${f(c.tx_rate)} · rx ${f(c.rx_rate)}${c.tx_ccq?' · ccq '+esc(c.tx_ccq):''}</div>`;
+      grid.append(d);const cv=d.querySelector('canvas');if(cv)draw(cv,c.samples,ymax);
+    });
+  });
+}
+async function load(){data=await (await fetch('/api/latest')).json();render()}
+async function poll(){
+  const s=await (await fetch('/api/status')).json();
+  $('run').disabled=s.running;
+  $('run').textContent=s.running?(s.total?`Running ${s.done}/${s.total}…`:'Connecting…'):'Run new test';
+  if(poll.was&&!s.running)load();poll.was=s.running;
+}
+$('run').onclick=async()=>{await fetch('/api/run',{method:'POST'});poll()};
+
+let cfg={sectors:[]};
+const cmdText=()=>`/user group add name=pingplot policy=read,api,test
+/user add name=pingplot group=pingplot password=${cfg.password}
+/ip service set api disabled=no`.replace(/pingplot/g,cfg.user||'pingplot');
+async function post(p,b){const r=await fetch('/api/sectors/'+p,{method:'POST',body:JSON.stringify(b)});return [r.ok,await r.json()]}
+function drawList(){
+  $('cmds').textContent=cmdText();
+  $('slist').innerHTML=cfg.sectors.length?'':'<div class=hint>No sectors yet.</div>';
+  cfg.sectors.forEach(s=>{
+    const d=document.createElement('div');d.className='row';
+    d.innerHTML=`<input type=checkbox ${s.enabled?'checked':''} title="Include in tests"><span class=n>${esc(s.name)} <span class=sub>${esc(s.host)}</span></span><button title=Remove>✕</button>`;
+    d.querySelector('input').onchange=async e=>{[,cfg]=await post('enable',{host:s.host,enabled:e.target.checked});drawList()};
+    d.querySelector('button').onclick=async()=>{if(confirm('Remove '+s.name+'?')){[,cfg]=await post('delete',{host:s.host});drawList()}};
+    $('slist').append(d);
+  });
+}
+async function loadCfg(){cfg=await (await fetch('/api/sectors')).json();drawList()}
+$('ddb').onclick=e=>{e.stopPropagation();$('panel').classList.toggle('open')};
+$('panel').onclick=e=>e.stopPropagation();
+document.onclick=()=>$('panel').classList.remove('open');
+$('copy').onclick=async()=>{
+  const t=cmdText();
+  try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();document.execCommand('copy');a.remove()}
+  $('amsg').textContent='Commands copied.';
+};
+$('add').onclick=async()=>{
+  const [ok,r]=await post('add',{host:$('nip').value,name:$('nname').value});
+  if(!ok){$('amsg').textContent=r.error;return}
+  cfg=r;drawList();$('nip').value=$('nname').value='';
+  $('amsg').textContent=r.warning?'Added, but login failed ('+r.warning+'). Run the commands on the sector.':'Added – login OK.';
+};
+loadCfg();
+$('onlyp').onchange=render;addEventListener('resize',render);load();poll();setInterval(poll,1500);
+</script>
