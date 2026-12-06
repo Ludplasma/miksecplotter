@@ -12,7 +12,7 @@ h1{font-size:18px;margin:0}h2{font-size:16px;margin:18px 0 8px}button{padding:6p
 canvas{width:100%;height:90px;display:block}.err{color:#f66}
 label{font-size:12px;color:#aaa}
 .dd{position:relative}.panel{display:none;position:absolute;left:0;top:34px;z-index:10;width:380px;background:#222;border:1px solid #444;border-radius:8px;padding:10px;box-shadow:0 6px 20px #000}
-.panel.open{display:block}.row{display:flex;gap:6px;align-items:center;padding:3px 0}.row .n{flex:1}.row button{padding:0 6px}
+.panel.open{display:block}#pwpanel{width:340px}.row{display:flex;gap:6px;align-items:center;padding:3px 0}.row .n{flex:1}.row button{padding:0 6px}
 .panel input[type=text]{background:#111;color:#ddd;border:1px solid #444;padding:5px;width:100%;box-sizing:border-box;margin:3px 0}
 pre{background:#111;padding:8px;border-radius:6px;font-size:11px;white-space:pre-wrap;word-break:break-all;margin:6px 0}
 .hint{font-size:11px;color:#999}.warn-t{color:#ea3;font-size:12px}.sep{border-top:1px solid #444;margin:8px 0}
@@ -25,7 +25,14 @@ pre{background:#111;padding:8px;border-radius:6px;font-size:11px;white-space:pre
 <div class=hint>Paste these on the sector (Terminal) first:</div>
 <pre id=cmds></pre>
 <div class=row><button id=copy>Copy commands</button><button id=add>Add sector</button></div>
-<div id=amsg class=warn-t></div></div></div><span id=info></span>
+<div id=amsg class=warn-t></div></div></div>
+<div class=dd><button id=pwb>Sector password</button><div class=panel id=pwpanel>
+<b>API password</b> <span class=hint>(user <span id=pwuser></span>, shared by all sectors)</span>
+<input type=text id=pwin>
+<div class=hint>Saving only changes what this tool uses to log in. To change it on a sector, paste this there:</div>
+<pre id=pwcmd></pre>
+<div class=row><button id=pwcopy>Copy command</button><button id=pwsave>Save</button></div>
+<div id=pwmsg class=warn-t></div></div></div><span id=info></span>
 <label><input type=checkbox id=onlyp> only problems</label><button id=run>Run new test</button></header>
 <div id=out></div>
 <script>
@@ -105,6 +112,19 @@ $('add').onclick=async()=>{
   cfg=r;drawList();$('nip').value=$('nname').value='';
   $('amsg').textContent=r.warning?'Added, but login failed ('+r.warning+'). Run the commands on the sector.':'Added – login OK.';
 };
+const pwCmd=()=>`/user set ${cfg.user||'pingplot'} password=${$('pwin').value}`;
+function pwFill(){$('pwuser').textContent=cfg.user||'pingplot';$('pwin').value=cfg.password;$('pwcmd').textContent=pwCmd()}
+$('pwin').oninput=()=>$('pwcmd').textContent=pwCmd();
+$('pwb').onclick=e=>{e.stopPropagation();$('panel').classList.remove('open');$('pwpanel').classList.toggle('open');pwFill()};
+$('pwpanel').onclick=e=>e.stopPropagation();
+const closeAll=document.onclick;document.onclick=()=>{closeAll();$('pwpanel').classList.remove('open')};
+$('ddb').addEventListener('click',()=>$('pwpanel').classList.remove('open'));
+$('pwcopy').onclick=async()=>{const t=pwCmd();
+  try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();document.execCommand('copy');a.remove()}
+  $('pwmsg').textContent='Command copied.'};
+$('pwsave').onclick=async()=>{const [ok,r]=await post('password',{password:$('pwin').value});
+  if(!ok){$('pwmsg').textContent=r.error;return}
+  cfg=r;drawList();$('pwmsg').textContent='Saved.'};
 loadCfg();
 $('onlyp').onchange=render;addEventListener('resize',render);load();poll();setInterval(poll,1500);
 </script>

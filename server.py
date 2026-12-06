@@ -235,6 +235,13 @@ def sectors_api(path, body):
     with cfg_lock:
         cfg = load_cfg()
         host = str(body.get("host", "")).strip()
+        if path == "password":
+            pw = str(body.get("password", ""))
+            if not pw or not re.fullmatch(r"[A-Za-z0-9!@#%^&*_+=.,:;~-]{4,64}", pw):
+                return 400, {"error": "Password must be 4-64 chars, no spaces or quotes"}
+            cfg.setdefault("credentials", {"user": "pingplot"})["password"] = pw
+            save_cfg(cfg)
+            return 200, public_cfg(cfg)
         if path == "add":
             if not HOST_RE.match(host):
                 return 400, {"error": "Invalid IP / hostname"}
